@@ -4,7 +4,6 @@ This project was built with help from Claude (Anthropic), used through Claude Co
 
 **Claude assisted with:**
 - Writing and revising the code, tests and documentation in this repository
-- An automated review of the code on 2026-12-17, the ten fixes that followed, and their tests
 - The evaluation: it graded one blind set alone, graded a second set separately from the student, and proposed starting error, advice and flag counts for the student's final review
 - Cost research and drafting for the report
 
@@ -16,7 +15,7 @@ This project was built with help from Claude (Anthropic), used through Claude Co
 
 # Project notes for AI assistants and reviewers
 
-Home network capture -> flows -> flag rules -> JSON digest -> local LLM explanation. Student capstone, run by one person on one PC, a Raspberry Pi and a mirrored switch port.
+Home network capture -> flows -> flag rules -> JSON digest -> local LLM explanation. Student project, run by one person on one PC, a Raspberry Pi and a mirrored switch port.
 
 Tests: `python3 -m unittest discover tests`
 
