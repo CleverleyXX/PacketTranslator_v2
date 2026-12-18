@@ -21,7 +21,7 @@ Limits of the automatic checks:
 ## Part 2: grading by a person
 The easiest way is the review page: `python3 scripts/review.py --grader NAME --blind` for sections A to F, or `--participant` for E and F only. See `docs/review.md`. The CSV sheet below is the same file the page writes.
 
-Run `python3 scripts/scorecard.py --sheet NAME`. It writes `output/grading_sheet_NAME.csv` and copies the explanations to `output/blind/` under the labels A and B. Do not open `output/blind/key.csv` until grading is finished.
+Run `python3 scripts/scorecard.py --sheet NAME`. It writes `output/grading_sheet_NAME.csv` and copies the explanations to `output/blind/` under the labels A and B. Do not open `output/blind/key.csv` until grading is finished. A later sheet keeps the labels and copies of earlier ones, and only adds to them.
 
 Sections A to D need the digest open beside the explanation and are for a grader who can read it. Sections E and F are for outside participants, who see only the explanation.
 

@@ -249,11 +249,15 @@ def explain(digest_path: Path, model: str) -> dict:
     return {"metrics": metrics, "explanation": data["message"]["content"].strip(), "request": request}
 
 
+def output_path(digest_path: Path, model: str) -> Path:
+    stem = digest_path.stem.removeprefix("digest_")
+    return config.OUTPUT_DIR / f"explain_{stem}_{model.replace(':', '-').replace('/', '-')}.json"
+
+
 def save(result: dict, digest_path: Path) -> Path:
     m = result["metrics"]
     stem = digest_path.stem.removeprefix("digest_")
-    tag = m["model"].replace(":", "-").replace("/", "-")
-    out = config.OUTPUT_DIR / f"explain_{stem}_{tag}.md"
+    out = output_path(digest_path, m["model"]).with_suffix(".md")
     out.write_text(result["explanation"] + "\n")
     out.with_suffix(".json").write_text(json.dumps(
         {"metrics": m, "explanation": result["explanation"]}, indent=2))

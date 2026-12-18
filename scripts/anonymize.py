@@ -43,7 +43,8 @@ ANON_DIR = config.OUTPUT_DIR / "anon"
 MAPPING_FILE = ANON_DIR / "mapping.json"
 
 IPV4 = r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w]|\.\d)"
-IPV6 = r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![\w:])"
+# A colon after the address ("SNMP to fe80::1: low") is punctuation, not part of it.
+IPV6 = r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:[0-9A-Fa-f]{1,4}|(?<=::))(?!\w|:[\w:])"
 MAC = r"(?<![\w:])(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?![\w:])"
 DOMAIN_LIKE = re.compile(r"(?<![\w.-])(?:[A-Za-z0-9_-]+\.)+[A-Za-z][A-Za-z0-9-]+(?![\w-])")
 # Dotted words that are not domains: Wireshark fields, file names, the replacement names.

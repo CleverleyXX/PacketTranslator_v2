@@ -26,6 +26,7 @@ import sys
 
 import anonymize
 import config
+import run_record
 
 HEADINGS = ["## Summary", "## Main activity", "## Flags", "## What to check"]
 IPV4 = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
@@ -105,8 +106,9 @@ def auto_row(explanation_path) -> dict | None:
     digest_path = config.OUTPUT_DIR / metrics["digest"]
     if not digest_path.exists():
         return None
-    digest_text = digest_path.read_text()
-    digest = json.loads(digest_text)
+    # Score against what the model was given, which may have been trimmed to fit the context.
+    digest = run_record.sent_digest(metrics) or json.loads(digest_path.read_text())
+    digest_text = json.dumps(digest, ensure_ascii=False)
 
     positions = [text.find(h) for h in HEADINGS]
     # An address can end a phrase with a colon ("SNMP to fe80::1:"); that colon is not part of it.
@@ -139,28 +141,54 @@ def write_sheet(name: str, explanations: list) -> None:
         saved = json.loads(path.read_text())
         by_capture.setdefault(saved["metrics"]["digest"], []).append(saved)
 
+    # Labels and copies already given to a grader are never changed, only added to.
+    key_path = blind / "key.csv"
+    key_rows = []
+    if key_path.exists():
+        with key_path.open(newline="") as f:
+            key_rows = list(csv.DictReader(f))
+    labels = {(r["capture"], r["model"]): r["label"] for r in key_rows}
+
     anon = anonymize.load()
-    key_rows, sheet_rows, warnings = [], [], []
+    sheet_rows, warnings = [], []
     for digest_name, saved_list in sorted(by_capture.items()):
         digest_path = config.OUTPUT_DIR / digest_name
         if not digest_path.exists():
             continue
         capture = digest_name.removeprefix("digest_").removesuffix(".json")
-        digest = json.loads(digest_path.read_text())
+        on_disk = json.loads(digest_path.read_text())
+        sent = [run_record.sent_digest(s["metrics"]) or on_disk for s in saved_list]
+        if any(d != sent[0] for d in sent):
+            warnings.append(f"{capture}: left out, its models were given different digests. Use blind_set.py build")
+            continue
+        digest = sent[0]
         anon.learn_names(digest)
-        (blind / f"{capture}_digest.json").write_text(json.dumps(anon.value(digest), indent=2))
+        hidden, digest_copy = anon.value(digest), blind / f"{capture}_digest.json"
+        if not digest_copy.exists():
+            digest_copy.write_text(json.dumps(hidden, indent=2))
+        elif json.loads(digest_copy.read_text()) != hidden:
+            warnings.append(f"{capture}: the digest changed since it was first graded, the earlier copy is kept")
         # Seeded by the capture name: the same capture always gets the same labels,
         # so several graders can be compared, but the order differs between captures.
         random.Random(capture).shuffle(saved_list := sorted(saved_list, key=lambda s: s["metrics"]["model"]))
-        for label, saved in zip("ABCDEFGH", saved_list):
+        free = [x for x in "ABCDEFGH" if x not in [v for (c, _), v in labels.items() if c == capture]]
+        for saved in saved_list:
+            model = saved["metrics"]["model"]
+            if (capture, model) not in labels:
+                labels[(capture, model)] = free.pop(0)
+                key_rows.append({"capture": capture, "label": labels[(capture, model)], "model": model})
+        for label, saved in sorted((labels[(capture, s["metrics"]["model"])], s) for s in saved_list):
             text = anon.text(saved["explanation"])
-            (blind / f"{capture}_{label}.md").write_text(text + "\n")
+            copy = blind / f"{capture}_{label}.md"
+            if not copy.exists():
+                copy.write_text(text + "\n")
+            elif copy.read_text() != text + "\n":
+                warnings.append(f"{copy.name}: the reply changed since it was first graded, the earlier copy is kept")
             warnings += [f"{capture}_{label}.md: unrecognised name '{n}'" for n in anonymize.leftover_names(text)]
-            key_rows.append({"capture": capture, "label": label, "model": saved["metrics"]["model"]})
             sheet_rows.append({"capture": capture, "label": label,
-                               "flags_in_digest": len(json.loads(digest_path.read_text())["flags"])})
+                               "flags_in_digest": len(json.loads(digest_copy.read_text())["flags"])})
 
-    with (blind / "key.csv").open("w", newline="") as f:
+    with key_path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=["capture", "label", "model"])
         writer.writeheader()
         writer.writerows(key_rows)

@@ -32,6 +32,19 @@ def prompt_hash(request: dict) -> str:
     return hashlib.sha256(json.dumps(request["messages"], sort_keys=True).encode()).hexdigest()
 
 
+def run_folder(metrics: dict, capture: str) -> Path:
+    tag = metrics["model"].replace(":", "-").replace("/", "-")
+    stamp = metrics["run_at"].replace("T", "_").replace(":", "")
+    return config.RUNS_DIR / capture / f"{stamp}_{tag}"
+
+
+def sent_digest(metrics: dict) -> dict | None:
+    """The digest exactly as the model received it, or None for runs older than runs/."""
+    capture = metrics["digest"].removeprefix("digest_").removesuffix(".json")
+    path = run_folder(metrics, capture) / "2_digest.json"
+    return json.loads(path.read_text()) if path.exists() else None
+
+
 def _ollama_details(model: str) -> dict:
     """What Ollama adds on its side: version, model build, default parameters and template."""
     try:
@@ -49,9 +62,7 @@ def _ollama_details(model: str) -> dict:
 def record(result: dict, capture: str) -> Path:
     """Write the run's folder and its line in runs/index.csv. Returns the folder."""
     request, metrics = result["request"], result["metrics"]
-    tag = metrics["model"].replace(":", "-").replace("/", "-")
-    stamp = metrics["run_at"].replace("T", "_").replace(":", "")
-    base = config.RUNS_DIR / capture / f"{stamp}_{tag}"
+    base = run_folder(metrics, capture)
     folder, n = base, 2
     while folder.exists():
         folder, n = base.with_name(f"{base.name}_{n}"), n + 1

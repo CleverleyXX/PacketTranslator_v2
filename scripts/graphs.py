@@ -355,7 +355,9 @@ def blind(rows: list[dict], source: str) -> None:
     if not rows:
         return
     models = [m for m in MODEL_COLORS if any(r["model"] == m for r in rows)]
-    n = len(rows) // len(models)
+    size = {m: sum(r["model"] == m for r in rows) for m in models}
+    n = max(size.values())
+    equal = len(set(size.values())) == 1
     names = {"wrong_figure": "Wrong or garbled figure", "total_as_sent_or_packets": "Total given as sent",
              "ranking": "Wrong ranking", "reversed": "Sent and received reversed",
              "flag_misdescribed": "Flag misdescribed", "flag_count": "Wrong number of flags",
@@ -370,7 +372,8 @@ def blind(rows: list[dict], source: str) -> None:
     for i, m in enumerate(models):
         vals = [any_error[m]] + [count[(t, m)] for t in shown]
         ys = [y + (i - (len(models) - 1) / 2) * height for y in range(len(labels))]
-        ax.barh(ys, vals, height=height - 0.06, color=model_color(m), label=m, edgecolor=SURFACE, linewidth=1)
+        ax.barh(ys, vals, height=height - 0.06, color=model_color(m),
+                label=m if equal else f"{m} ({size[m]} replies)", edgecolor=SURFACE, linewidth=1)
         for y, v in zip(ys, vals):
             ax.text(v, y, f" {v}", va="center", fontsize=8, color=TEXT)
     ax.set_yticks(range(len(labels)), labels)
@@ -378,7 +381,8 @@ def blind(rows: list[dict], source: str) -> None:
     ax.set_xlim(0, n)
     ax.xaxis.get_major_locator().set_params(integer=True)
     ax.grid(axis="y", visible=False)
-    ax.set_xlabel(f"Replies with this error, out of {n} per model")
+    ax.set_xlabel(f"Replies with this error, out of {n} per model" if equal else "Replies with this error")
+    n = n if equal else " / ".join(str(size[m]) for m in models)
     ax.set_title("Errors found by blind grading")
     ax.legend(**OUTSIDE)
     save(fig, "blind_errors", f"output/{source}. Graded blind: the grader did not know which model wrote each reply. A reply can have several errors.")

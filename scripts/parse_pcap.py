@@ -102,9 +102,10 @@ def _record_dns(udp, dns_queries: Counter, ip_names: dict) -> None:
     # Map every answered address back to the name the client asked for,
     # so encrypted flows to that address can still be labeled.
     for rr in msg.an:
-        if rr.type == dpkt.dns.DNS_A:
+        # A malformed or crafted answer can hold an address of the wrong length.
+        if rr.type == dpkt.dns.DNS_A and len(rr.rdata) == 4:
             ip_names.setdefault(_ip_str(rr.ip), qname)
-        elif rr.type == dpkt.dns.DNS_AAAA:
+        elif rr.type == dpkt.dns.DNS_AAAA and len(rr.rdata) == 16:
             ip_names.setdefault(_ip_str(rr.ip6), qname)
 
 

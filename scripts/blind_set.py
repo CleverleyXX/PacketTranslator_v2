@@ -19,6 +19,7 @@ from math import comb
 
 import anonymize
 import config
+import run_record
 import scorecard
 
 ID_PREFIX = "S"
@@ -55,6 +56,11 @@ def names_in_prose(text: str, digest: dict) -> list[str]:
     return sorted(w for w in words if len(w) > 3 and w.lower() in squeezed)
 
 
+def digest_as_sent(saved: dict, on_disk: dict) -> dict:
+    """The digest this reply was written from, which may have been trimmed to fit the context."""
+    return run_record.sent_digest(saved["metrics"]) or on_disk
+
+
 def build(name: str, captures: list[str]) -> None:
     folder, key_folder = folders(name)
     if folder.exists() or key_folder.exists():
@@ -63,9 +69,15 @@ def build(name: str, captures: list[str]) -> None:
     for capture in captures:
         digest = json.loads((config.OUTPUT_DIR / f"digest_{capture}.json").read_text())
         for path in sorted(config.OUTPUT_DIR.glob(f"explain_{capture}_*.json")):
-            items.append((capture, digest, json.loads(path.read_text())))
+            saved = json.loads(path.read_text())
+            items.append((capture, digest_as_sent(saved, digest), saved))
     if not items:
         sys.exit("No explanations found for those captures.")
+    sizes = {}
+    for _, _, saved in items:
+        sizes[saved["metrics"]["model"]] = sizes.get(saved["metrics"]["model"], 0) + 1
+    if len(set(sizes.values())) > 1:
+        print("  The models do not have the same number of replies: some explanations are missing.")
     random.SystemRandom().shuffle(items)
     anon = anonymize.load()
     for _, digest, _ in items:
@@ -95,6 +107,7 @@ def build(name: str, captures: list[str]) -> None:
             writer = csv.DictWriter(f, fields)
             writer.writeheader()
             writer.writerows(rows)
+    anonymize.save(anon)  # so a later run never gives the same stand-in to another name
     (key_folder / "mapping.json").write_text(json.dumps(anon.mapping(), indent=2))
     guide = (config.OUTPUT_DIR.parent / "docs" / "scorecard.md").read_text()
     rubric = guide[guide.index("### A. Intrinsic"):guide.index("## Comparing the models")]
@@ -102,12 +115,13 @@ def build(name: str, captures: list[str]) -> None:
     print(f"{len(items)} replies -> {folder}")
 
 
-def fisher(a: int, b: int, n: int) -> float:
-    """Two-sided Fisher's exact test for a of n against b of n."""
+def fisher(a: int, b: int, n: int, m: int | None = None) -> float:
+    """Two-sided Fisher's exact test for a of n against b of m (m = n when not given)."""
+    m = n if m is None else m
     total = a + b
-    chance = [comb(n, k) * comb(n, total - k) / comb(2 * n, total)
-              for k in range(max(0, total - n), min(n, total) + 1)]
-    seen = comb(n, a) * comb(n, b) / comb(2 * n, total)
+    chance = [comb(n, k) * comb(m, total - k) / comb(n + m, total)
+              for k in range(max(0, total - m), min(n, total) + 1)]
+    seen = comb(n, a) * comb(m, b) / comb(n + m, total)
     return min(1.0, sum(p for p in chance if p <= seen * (1 + 1e-9)))
 
 
@@ -142,12 +156,12 @@ def results(name: str, sheet: str) -> None:
     if len(models) == 2:
         print("\nReplies with each error type, and Fisher's exact p (exploratory)")
         groups = [[r for r in rows if r["model"] == m] for m in models]
-        n = len(groups[0])
+        n, n2 = map(len, groups)
         tests = [("any error", lambda r: int(r["A_intrinsic_errors"]) > 0)]
         tests += [(t, lambda r, t=t: t in re.split(r"[;\s]+", r["error_types"])) for t in ERROR_TYPES]
         for label, has in tests:
             a, b = (sum(map(has, g)) for g in groups)
-            print(f"  {label:<26} {models[0]} {a:>2}   {models[1]} {b:>2}   p = {fisher(a, b, n):.3f}")
+            print(f"  {label:<26} {models[0]} {a:>2}   {models[1]} {b:>2}   p = {fisher(a, b, n, n2):.3f}")
     print(f"\n-> {out}")
 
 

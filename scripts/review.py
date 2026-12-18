@@ -22,6 +22,7 @@ Usage: python3 scripts/review.py --grader NAME [--blind | --participant] [--port
 """
 import argparse
 import csv
+import ipaddress
 import json
 import re
 import threading
@@ -44,6 +45,12 @@ ASK_MAX_TOKENS = 800
 ASK_RULES = ("Answer the reader's follow-up question about this capture. The same rules apply: "
              "use only facts in the digest, copy numbers and addresses exactly, and say so if the "
              "digest cannot answer the question.")
+# Outside owner mode the reader must not learn which model answered.
+HIDE_IDENTITY = (" Never say which model you are, who made you, or what you were trained on. If asked, "
+                 "say that you cannot tell during grading.")
+MODEL_NAMES = re.compile(r"qwen|\bphi\b|phi-?\d|alibaba|tongyi|microsoft|openai", re.I)
+WITHHELD = "(Answer withheld: it could reveal which model wrote this.)"
+PARTICIPANT_FIELDS = ("E_clarity_1_to_5", "F_next_steps_useful_1_to_5", "comments")
 _lock = threading.Lock()
 
 
@@ -119,10 +126,11 @@ def save_grade(path: Path, row: dict) -> None:
             writer.writerows(sorted(rows.values(), key=lambda r: (r["capture"], r["label"])))
 
 
-def ask(item: dict, answer: dict, question: str, history: list[dict]) -> dict:
+def ask(item: dict, answer: dict, question: str, history: list[dict], mode: str = "owner") -> dict:
     """Put a follow-up question to the model that wrote the answer."""
     digest = json.dumps(item["digest"], separators=(",", ":"))
-    messages = [{"role": "system", "content": explain.SYSTEM_PROMPT + "\n" + ASK_RULES},
+    messages = [{"role": "system", "content": explain.SYSTEM_PROMPT + "\n" + ASK_RULES
+                 + ("" if mode == "owner" else HIDE_IDENTITY)},
                 {"role": "user", "content": f"Traffic digest:\n{digest}"},
                 {"role": "assistant", "content": answer["text"]}]
     for turn in history[-6:]:  # keep the last three exchanges: older ones cost context
@@ -142,9 +150,33 @@ def ask(item: dict, answer: dict, question: str, history: list[dict]) -> dict:
             "truncated": used >= config.LLM_NUM_CTX or data.get("done_reason") == "length"}
 
 
+def shown_answer(text: str, mode: str) -> str:
+    return WITHHELD if mode != "owner" and MODEL_NAMES.search(text) else text
+
+
+def fields_to_save(sent: dict, mode: str) -> dict:
+    """Only the grades the page really sent, so an earlier grade is never blanked by a missing one."""
+    allowed = PARTICIPANT_FIELDS if mode == "participant" else SHEET_FIELDS[3:]
+    return {k: sent[k] for k in allowed if k in sent}
+
+
+def host_allowed(host: str, port: int, lan: bool) -> bool:
+    """True if the request was addressed to this server by number (or localhost), not by a site's
+    name. A hostile page can point its own name at 127.0.0.1, but the browser still sends that name."""
+    name, _, sent_port = host.rpartition(":") if re.search(r":\d+$", host) else (host, "", "80")
+    if sent_port != str(port):
+        return False
+    if name in ("127.0.0.1", "localhost"):
+        return True
+    try:
+        return lan and bool(ipaddress.IPv4Address(name))
+    except ValueError:
+        return False
+
+
 # ---------- server ----------
 
-def make_handler(items: list[dict], mode: str, grader: str):
+def make_handler(items: list[dict], mode: str, grader: str, lan: bool = False):
     by_capture = {it["capture"]: it for it in items}
     path = sheet_path(mode, grader)
     page = PAGE.replace("__MODE__", mode).replace("__GRADER__", grader)
@@ -163,7 +195,17 @@ def make_handler(items: list[dict], mode: str, grader: str):
         def _json(self, obj, code: int = 200) -> None:
             self._send(code, json.dumps(obj).encode(), "application/json")
 
+        def _refused(self) -> bool:
+            """Turn away requests that come from another website open in the same browser."""
+            host, origin = self.headers.get("Host", ""), self.headers.get("Origin")
+            if host_allowed(host, self.server.server_address[1], lan) and origin in (None, f"http://{host}"):
+                return False
+            self._send(403, b"forbidden", "text/plain")
+            return True
+
         def do_GET(self):
+            if self._refused():
+                return
             if self.path in ("/", "/index.html"):
                 self._send(200, page.encode(), "text/html; charset=utf-8")
             elif self.path == "/api/items":
@@ -174,10 +216,17 @@ def make_handler(items: list[dict], mode: str, grader: str):
                 self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self._refused():
+                return
+            # Other sites cannot send this type without the browser asking this server first.
+            if self.headers.get_content_type() != "application/json":
+                return self._json({"error": "send JSON"}, 415)
             length = int(self.headers.get("Content-Length", 0))
             try:
                 payload = json.loads(self.rfile.read(length) or b"{}")
             except json.JSONDecodeError:
+                return self._json({"error": "bad JSON"}, 400)
+            if not isinstance(payload, dict) or not isinstance(payload.get("fields", {}), dict):
                 return self._json({"error": "bad JSON"}, 400)
             item = by_capture.get(payload.get("capture", ""))
             answer = next((a for a in item["answers"] if a["label"] == payload.get("label")), None) if item else None
@@ -185,7 +234,7 @@ def make_handler(items: list[dict], mode: str, grader: str):
                 return self._json({"error": "unknown capture or label"}, 404)
 
             if self.path == "/api/grade":
-                row = {k: payload.get("fields", {}).get(k, "") for k in SHEET_FIELDS}
+                row = fields_to_save(payload.get("fields", {}), mode)
                 row.update(capture=item["capture"], label=answer["label"],
                            flags_in_digest=len(item["digest"].get("flags", [])))
                 save_grade(path, row)
@@ -196,7 +245,7 @@ def make_handler(items: list[dict], mode: str, grader: str):
                 if not question:
                     return self._json({"error": "empty question"}, 400)
                 try:
-                    result = ask(item, answer, question, payload.get("history", []))
+                    result = ask(item, answer, question, payload.get("history", []), mode)
                 except requests.RequestException as exc:
                     return self._json({"error": f"Ollama did not answer: {exc}"}, 502)
                 explain.append_csv(QUESTION_LOG, QUESTION_FIELDS, {
@@ -204,7 +253,7 @@ def make_handler(items: list[dict], mode: str, grader: str):
                     "mode": mode, "capture": item["capture"], "label": answer["label"],
                     "model": answer["model"], "question": question, "answer_tokens": result["tokens"],
                     "seconds": result["seconds"], "truncated": result["truncated"], "answer": result["answer"]})
-                return self._json(result)
+                return self._json({**result, "answer": shown_answer(result["answer"], mode)})
             self._json({"error": "not found"}, 404)
 
     return Handler
@@ -225,7 +274,7 @@ def main() -> None:
 
     items = load_items(mode)
     host = "0.0.0.0" if args.lan else "127.0.0.1"
-    server = ThreadingHTTPServer((host, args.port), make_handler(items, mode, args.grader))
+    server = ThreadingHTTPServer((host, args.port), make_handler(items, mode, args.grader, args.lan))
     print(f"{len(items)} captures, mode {mode}, grades -> {sheet_path(mode, args.grader)}")
     print(f"Open http://127.0.0.1:{args.port}/   (Ctrl+C to stop)")
     try:
@@ -375,7 +424,7 @@ document.getElementById("next").onclick=()=>{idx=(idx+1)%DATA.items.length;rende
 
 document.addEventListener("submit",async e=>{
   e.preventDefault(); const f=e.target, st=f.querySelector(".status"), fields={};
-  for(const [k] of FIELDS){const el=f.elements[k]; fields[k]=el?(el.value??""):""}
+  for(const [k] of FIELDS){const el=f.elements[k]; if(el)fields[k]=el.value??""}
   st.className="status";st.textContent="Saving…";
   const r=await fetch("/api/grade",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({capture:f.dataset.cap,label:f.dataset.label,fields})});
   const j=await r.json();

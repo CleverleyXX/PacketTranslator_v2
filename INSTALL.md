@@ -87,7 +87,7 @@ sudo reboot
 **PC:** add a `Host pi` entry to `~/.ssh/config` with the Pi's address and user, and set up key login (`ssh-copy-id pi`). Then:
 ```bash
 python3 scripts/pi_setup.py                      # install and start the capture service (5-minute files)
-python3 scripts/run_pipeline.py --fetch --new    # fetch finished files, process each new one
+python3 scripts/run_pipeline.py --fetch --new    # fetch finished files, process each new or unfinished one
 ```
 To stop capturing: `ssh pi 'systemctl --user disable --now packet-capture'`.
 
