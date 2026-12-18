@@ -21,7 +21,7 @@ Only capture a network you own or have the household's permission to capture.
 
 ## 2. Install on the PC
 ```bash
-git clone git@github.com:CleverleyXX/PacketTranslator.git
+git clone git@github.com:CleverleyXX/PacketTranslator_v2.git PacketTranslator
 cd PacketTranslator
 python3 -m pip install --user -r requirements.txt
 
