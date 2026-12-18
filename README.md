@@ -1,6 +1,8 @@
 # PacketTranslator
 This is a research/ educational project meant to enable users to translate realtime packet capture into human readable terms.
 
+**AI use:** this project was built with help from Claude (Anthropic). See [CLAUDE.md](CLAUDE.md) for what it did.
+
 ## Installing
 See **[INSTALL.md](INSTALL.md)**: requirements, setup on the PC and the Pi, the switch mirror port, a first run, and troubleshooting.
 
