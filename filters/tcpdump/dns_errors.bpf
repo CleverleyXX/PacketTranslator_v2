@@ -1,0 +1,1 @@
+udp src port 53 and udp[10] & 0x80 != 0 and udp[11] & 0x0f != 0

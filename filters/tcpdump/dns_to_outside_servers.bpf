@@ -1,0 +1,1 @@
+((udp dst port 53 or udp dst port 853) or (tcp dst port 53 or tcp dst port 853)) and not (dst net 10.0.0.0/8 or dst net 172.16.0.0/12 or dst net 192.168.0.0/16 or dst net 169.254.0.0/16 or dst net fe80::/10 or dst net fc00::/7) and not dst net 224.0.0.0/4 and not dst net ff00::/8

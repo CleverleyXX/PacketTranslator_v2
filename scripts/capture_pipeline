@@ -1,0 +1,27 @@
+import pandas as pd
+
+import config
+
+# --- Path setup ---
+CAPTURES_DIR = config.CAPTURES_DIR
+OUTPUT_DIR = config.OUTPUT_DIR
+
+OUTPUT_DIR.mkdir(exist_ok=True)  # make sure it exists before writing
+
+# --- Load/parse your packet data (however you're extracting it) ---
+# e.g. if you already have fields pulled via pyshark/dpkt into a list of dicts:
+data = [
+    {"timestamp": "12:00:01", "src_ip": "192.168.1.5", "dst_ip": "8.8.8.8", "proto": "TCP", "length": 66},
+    {"timestamp": "12:00:02", "src_ip": "192.168.1.5", "dst_ip": "8.8.8.8", "proto": "UDP", "length": 82},
+]
+
+df = pd.DataFrame(data)
+
+# --- Do your analysis ---
+proto_counts = df["proto"].value_counts()
+
+# --- Write results to the output folder ---
+df.to_csv(OUTPUT_DIR / "raw_packets.csv", index=False)
+proto_counts.to_csv(OUTPUT_DIR / "protocol_summary.csv")
+
+print(f"Saved results to {OUTPUT_DIR}")

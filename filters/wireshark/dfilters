@@ -1,0 +1,15 @@
+"PT: Plaintext services" tcp.port in {20, 21, 23, 80, 8080} || udp.port in {69, 161}
+"PT: Plaintext protocols, any port" ftp || ftp-data || telnet || tftp || snmp || http
+"PT: Credentials in the clear" http.authorization || ftp.request.command in {"USER", "PASS"} || telnet
+"PT: DNS to outside servers" (udp.dstport in {53, 853} || tcp.dstport in {53, 853}) && !(ip.dst == 10.0.0.0/8 || ip.dst == 172.16.0.0/12 || ip.dst == 192.168.0.0/16 || ip.dst == 169.254.0.0/16 || ipv6.dst == fe80::/10 || ipv6.dst == fc00::/7) && !(ip.dst == 224.0.0.0/4 || ipv6.dst == ff00::/8)
+"PT: DNS errors" dns.flags.response == 1 && dns.flags.rcode != 0
+"PT: Connection attempts (SYN)" tcp.flags.syn == 1 && tcp.flags.ack == 0
+"PT: Refused connections" tcp.flags.reset == 1 || (icmp.type == 3 && icmp.code == 3) || (icmpv6.type == 1 && icmpv6.code == 4)
+"PT: Unanswered connection attempts" tcp.flags.syn == 1 && tcp.flags.ack == 0 && tcp.analysis.retransmission
+"PT: Uncommon ports to the internet" !(ip.dst == 10.0.0.0/8 || ip.dst == 172.16.0.0/12 || ip.dst == 192.168.0.0/16 || ip.dst == 169.254.0.0/16 || ipv6.dst == fe80::/10 || ipv6.dst == fc00::/7) && !(ip.dst == 224.0.0.0/4 || ipv6.dst == ff00::/8) && ip.dst != 255.255.255.255 && ((tcp && !(tcp.port in {20, 21, 22, 23, 25, 53, 80, 139, 143, 443, 445, 465, 587, 853, 993, 3389, 8080, 8443})) || (udp && !(udp.port in {53, 67, 68, 69, 123, 137, 161, 443, 500, 1900, 3478, 4500, 5353, 5355})))
+"PT: Device to device" (ip.src == 10.0.0.0/8 || ip.src == 172.16.0.0/12 || ip.src == 192.168.0.0/16 || ip.src == 169.254.0.0/16 || ipv6.src == fe80::/10 || ipv6.src == fc00::/7) && (ip.dst == 10.0.0.0/8 || ip.dst == 172.16.0.0/12 || ip.dst == 192.168.0.0/16 || ip.dst == 169.254.0.0/16 || ipv6.dst == fe80::/10 || ipv6.dst == fc00::/7)
+"PT: To or from the internet" (ip || ipv6) && !((ip.src == 10.0.0.0/8 || ip.src == 172.16.0.0/12 || ip.src == 192.168.0.0/16 || ip.src == 169.254.0.0/16 || ipv6.src == fe80::/10 || ipv6.src == fc00::/7) && (ip.dst == 10.0.0.0/8 || ip.dst == 172.16.0.0/12 || ip.dst == 192.168.0.0/16 || ip.dst == 169.254.0.0/16 || ipv6.dst == fe80::/10 || ipv6.dst == fc00::/7)) && !(ip.dst == 224.0.0.0/4 || ipv6.dst == ff00::/8) && ip.dst != 255.255.255.255
+"PT: Remote access services" tcp.port in {22, 23, 445, 3389, 5900}
+"PT: Server names (TLS and QUIC)" tls.handshake.extensions_server_name
+"PT: Broadcast and multicast" eth.dst.ig == 1
+"PT: Hide routine chatter" !(udp.port in {67, 68, 137, 1900, 5353, 5355} || arp || icmpv6 || igmp)

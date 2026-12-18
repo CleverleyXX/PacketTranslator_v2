@@ -1,0 +1,6 @@
+# Python 3.11 or newer. Tested with Python 3.14 on Fedora 44.
+dpkt>=1.9.8
+pandas>=2.2
+numpy>=2.0
+requests>=2.31
+matplotlib>=3.8

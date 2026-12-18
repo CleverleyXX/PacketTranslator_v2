@@ -1,0 +1,1 @@
+(tcp port 20 or tcp port 21 or tcp port 23 or tcp port 80 or tcp port 8080) or (udp port 69 or udp port 161)

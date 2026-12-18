@@ -1,0 +1,1 @@
+(tcp[tcpflags] & tcp-rst != 0) or (icmp[icmptype] == icmp-unreach and icmp[icmpcode] == 3) or (ip6 and ip6[6] == 6 and ip6[53] & 0x04 != 0) or (ip6 and ip6[6] == 58 and ip6[40] == 1 and ip6[41] == 4)

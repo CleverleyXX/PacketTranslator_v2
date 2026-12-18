@@ -1,0 +1,11 @@
+[Unit]
+Description=PacketTranslator rotating network capture
+After=network-online.target
+
+[Service]
+ExecStart=%h/packet-capture/capture.sh
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
